@@ -1,0 +1,124 @@
+name: Android Universal APK
+
+# Builds ONE APK that contains both armeabi-v7a (32-bit) and arm64-v8a (64-bit)
+# native libraries, so it installs on any Android device.
+
+on:
+  workflow_dispatch:
+    inputs:
+      optimize_assets:
+        description: "Optimize assets (Rust: lossless PNG, minified JSON/XML) before building"
+        type: boolean
+        default: true
+      publish_release:
+        description: "Publish the APK as a GitHub pre-release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-universal-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HAXE_VERSION: 4.3.6
+  PROJECT_NAME: PsychEngine
+
+jobs:
+  build:
+    name: Build universal APK
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Haxe
+        uses: krdlab/setup-haxe@v1
+        with:
+          haxe-version: ${{ env.HAXE_VERSION }}
+
+      - name: Setup Android NDK
+        id: setup-ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27c
+          add-to-path: false
+
+      - name: Setup Rust
+        if: inputs.optimize_assets
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Optimize assets
+        if: inputs.optimize_assets
+        run: python3 tools/optimizer/optimize.py
+
+      - name: Install Libraries
+        run: sh ./setup/unix.sh
+
+      - name: Configure Android
+        run: |
+          haxelib run lime config ANDROID_SDK $ANDROID_HOME
+          haxelib run lime config ANDROID_NDK_ROOT ${{ steps.setup-ndk.outputs.ndk-path }}
+          haxelib run lime config JAVA_HOME $JAVA_HOME_17_arm64
+          haxelib run lime config ANDROID_SETUP true
+
+      - name: Compile (armeabi-v7a + arm64-v8a)
+        run: |
+          set -o pipefail
+          haxelib run lime build android -armv7 -arm64 -final -D officialBuild 2>&1 | tee build.log
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+
+      - name: Verify the APK is universal
+        run: |
+          APK=$(find export/release/android -name "*.apk" | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "No APK was produced"
+            exit 1
+          fi
+          echo "APK: $APK"
+          LIBS=$(unzip -l "$APK" | awk '{print $4}' | grep '^lib/' || true)
+          echo "$LIBS"
+          echo "$LIBS" | grep -q '^lib/armeabi-v7a/' || { echo "Missing armeabi-v7a libraries"; exit 1; }
+          echo "$LIBS" | grep -q '^lib/arm64-v8a/' || { echo "Missing arm64-v8a libraries"; exit 1; }
+          mkdir -p dist
+          cp "$APK" "dist/${{ env.PROJECT_NAME }}-Mobile-Universal.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PROJECT_NAME }}-Android-Universal
+          path: dist/*.apk
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    name: Publish pre-release
+    needs: build
+    if: inputs.publish_release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.PROJECT_NAME }}-Android-Universal
+          path: dist
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Android Universal ${{ github.run_number }}"
+          tag_name: "android-universal-${{ github.run_number }}"
+          prerelease: true
+          target_commitish: ${{ github.sha }}
+          files: dist/*.apk

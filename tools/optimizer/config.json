@@ -1,0 +1,29 @@
+{
+  "cache": ".cache/funkin-optimizer",
+  "png_level": 2,
+  "png_strip": true,
+  "targets": [
+    {
+      "path": "assets",
+      "kinds": [
+        "png",
+        "json",
+        "xml"
+      ]
+    },
+    {
+      "path": "example_mods",
+      "kinds": [
+        "png",
+        "json",
+        "xml"
+      ]
+    }
+  ],
+  "exclude": [
+    "**/.git/**",
+    "**/.github/**",
+    "**/node_modules/**",
+    "**/*.fopt-tmp"
+  ]
+}

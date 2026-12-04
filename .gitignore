@@ -25,3 +25,7 @@ vs_Community.exe
 !.vscode/extensions.json
 art/build_html.bat
 art/build_html-debug.bat
+
+### Asset optimizer
+tools/optimizer/core/target/
+.cache/
