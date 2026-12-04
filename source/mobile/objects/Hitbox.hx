@@ -109,7 +109,7 @@ class Hitbox extends MobileInputManager implements IMobileControls
 		var hint = new TouchButton(X, Y);
 		hint.statusAlphas = [];
 		hint.statusIndicatorType = NONE;
-		hint.loadGraphic(createHintGraphic(Width, Height));
+		hint.loadGraphic(createHintGraphic(Width, Height, false, Y + Height / 2 >= FlxG.height / 2));
 
 		hint.label = new FlxSprite();
 		hint.label.loadGraphic(createHintGraphic(Width, Math.floor(Height * 0.035), true));
@@ -123,6 +123,10 @@ class Hitbox extends MobileInputManager implements IMobileControls
 		hint.label.alpha = 0;
 		hint.label.visible = false;
 
+		// V-Slice style keeps the lanes faintly visible and lights them up on press
+		var vSlice:Bool = ClientPrefs.data.hitboxType == "V-Slice";
+		var restAlpha:Float = vSlice ? ClientPrefs.data.controlsAlpha * 0.3 : 0;
+
 		if (ClientPrefs.data.hitboxType != "Hidden")
 		{
 			var hintTween:FlxTween = null;
@@ -134,7 +138,7 @@ class Hitbox extends MobileInputManager implements IMobileControls
 				if (hintTween != null)
 					hintTween.cancel();
 
-				hintTween = FlxTween.tween(hint, {alpha: ClientPrefs.data.controlsAlpha}, ClientPrefs.data.controlsAlpha / 100, {
+				hintTween = FlxTween.tween(hint, {alpha: ClientPrefs.data.controlsAlpha}, vSlice ? 0.05 : ClientPrefs.data.controlsAlpha / 100, {
 					ease: FlxEase.circInOut,
 					onComplete: (twn:FlxTween) -> hintTween = null
 				});
@@ -147,7 +151,7 @@ class Hitbox extends MobileInputManager implements IMobileControls
 				if (hintTween != null)
 					hintTween.cancel();
 
-				hintTween = FlxTween.tween(hint, {alpha: 0}, ClientPrefs.data.controlsAlpha / 10, {
+				hintTween = FlxTween.tween(hint, {alpha: restAlpha}, vSlice ? 0.25 : ClientPrefs.data.controlsAlpha / 10, {
 					ease: FlxEase.circInOut,
 					onComplete: (twn:FlxTween) -> hintTween = null
 				});
@@ -161,7 +165,7 @@ class Hitbox extends MobileInputManager implements IMobileControls
 
 		hint.immovable = hint.multiTouch = true;
 		hint.solid = hint.moves = false;
-		hint.alpha = 0;
+		hint.alpha = restAlpha;
 		hint.canChangeLabelAlpha = false;
 		hint.label.antialiasing = hint.antialiasing = ClientPrefs.data.antialiasing;
 		hint.color = Color;
@@ -173,12 +177,37 @@ class Hitbox extends MobileInputManager implements IMobileControls
 		return hint;
 	}
 
-	function createHintGraphic(Width:Int, Height:Int, ?isLane:Bool = false):FlxGraphic
+	function createHintGraphic(Width:Int, Height:Int, ?isLane:Bool = false, ?edgeAtBottom:Bool = true):FlxGraphic
 	{
 		var shape:Shape = new Shape();
 		shape.graphics.beginFill(0xFFFFFF);
 
-		if (ClientPrefs.data.hitboxType == "No Gradient")
+		if (ClientPrefs.data.hitboxType == "V-Slice")
+		{
+			// V-Slice look: a vertical gradient that fades out away from the screen edge,
+			// capped with a thin bright bar on the edge side
+			var matrix:Matrix = new Matrix();
+			matrix.createGradientBox(Width, Height, Math.PI / 2, 0, 0);
+
+			var barHeight:Int = Std.int(Math.max(4, Math.floor(Height * 0.025)));
+			if (isLane)
+			{
+				shape.graphics.beginFill(0xFFFFFF);
+				shape.graphics.drawRect(0, 0, Width, Height);
+				shape.graphics.endFill();
+			}
+			else
+			{
+				shape.graphics.beginGradientFill(LINEAR, [0xFFFFFF, 0xFFFFFF], edgeAtBottom ? [0, 0.85] : [0.85, 0], [0, 255], matrix, PAD, RGB, 0);
+				shape.graphics.drawRect(0, 0, Width, Height);
+				shape.graphics.endFill();
+
+				shape.graphics.beginFill(0xFFFFFF, 1);
+				shape.graphics.drawRect(0, edgeAtBottom ? Height - barHeight : 0, Width, barHeight);
+				shape.graphics.endFill();
+			}
+		}
+		else if (ClientPrefs.data.hitboxType == "No Gradient")
 		{
 			var matrix:Matrix = new Matrix();
 			matrix.createGradientBox(Width, Height, 0, 0, 0);
