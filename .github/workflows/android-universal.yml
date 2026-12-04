@@ -61,6 +61,16 @@ jobs:
         if: inputs.optimize_assets
         run: python3 tools/optimizer/optimize.py
 
+      - name: Restore Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('Project.xml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Install Libraries
         run: sh ./setup/unix.sh
 
@@ -71,10 +81,40 @@ jobs:
           haxelib run lime config JAVA_HOME $JAVA_HOME
           haxelib run lime config ANDROID_SETUP true
 
+      # Gradle downloads its dependencies from Maven Central, which sometimes answers
+      # "429 Too Many Requests" to shared CI runners. The C++ code is already compiled by then,
+      # so a retry only repeats the (fast) Gradle part. Other errors fail immediately.
       - name: Compile (armeabi-v7a + arm64-v8a)
         run: |
           set -o pipefail
-          haxelib run lime build android -armv7 -arm64 -final -D officialBuild 2>&1 | tee build.log
+          : > build.log
+          for attempt in 1 2 3 4; do
+            echo "::group::Build attempt $attempt"
+            if haxelib run lime build android -armv7 -arm64 -final -D officialBuild 2>&1 | tee attempt.log; then
+              cat attempt.log >> build.log
+              echo "::endgroup::"
+              exit 0
+            fi
+            cat attempt.log >> build.log
+            echo "::endgroup::"
+            if ! grep -qE "Too Many Requests|Could not (GET|resolve|get resource)|Connection (reset|timed out)|Read timed out|status code (429|5[0-9][0-9])" attempt.log; then
+              echo "Build failed for a reason that is not network related, not retrying."
+              exit 1
+            fi
+            echo "Network error while downloading dependencies, retrying in $((attempt * 90))s..."
+            sleep $((attempt * 90))
+          done
+          echo "Giving up after 4 attempts."
+          exit 1
+
+      - name: Save Gradle cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('Project.xml') }}-${{ github.run_id }}
 
       - name: Upload build log on failure
         if: failure()
